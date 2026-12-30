@@ -118,7 +118,7 @@ const h = location.hash.match(/\\d+/); if (h) {{ document.getElementById('q').va
 
 
 def upcoming(n):
-    done = {p["id"] for p in posted() if p.get("video_id")}
+    done = {p["id"] for p in posted() if not p.get("failed")}
     return [f for f in mk.load() if f["id"] not in done][:n]
 
 
@@ -157,12 +157,14 @@ def main():
         result = yt.upload(access, entry)
     except urllib.error.HTTPError as e:
         log.append({"id": find["id"], "failed": True, "posted_at": stamp})
+        POSTED.parent.mkdir(exist_ok=True)
         POSTED.write_text(json.dumps(log, indent=2) + "\n")
         sys.exit(f"Upload failed ({e.code}): {e.read().decode()[:500]}")
+    print(f"Uploaded Find #{find['id']} as https://youtube.com/shorts/{result['id']}", flush=True)
     log.append({"id": find["id"], "video_id": result["id"], "privacy": result.get("status", {}).get("privacyStatus"),
                 "posted_at": stamp})
+    POSTED.parent.mkdir(exist_ok=True)
     POSTED.write_text(json.dumps(log, indent=2) + "\n")
-    print(f"Uploaded Find #{find['id']} as https://youtube.com/shorts/{result['id']}")
     build_page(c)
 
 
