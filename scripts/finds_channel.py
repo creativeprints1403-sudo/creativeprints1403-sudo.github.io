@@ -22,6 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import make_finds_shorts as mk  # noqa: E402
+from finds_due import slot_due  # noqa: E402
 
 ROOT = mk.ROOT
 CONFIG = ROOT / "scripts" / "finds-config.json"
@@ -146,6 +147,12 @@ def main():
         print("YouTube secrets not set (FINDS_YT_REFRESH_TOKEN); rendering a preview only.")
         print(mk.render(find))
         return
+    if os.environ.get("FINDS_SCHEDULED") == "1":
+        due = slot_due(posted(), datetime.now(yt.IST))
+        if not due:
+            print("No upload slot due right now.")
+            return
+        print(f"Filling the {due:%H:%M} IST slot.")
     video = mk.render(find)
     access = yt.token()
     entry = {"video": str(video.relative_to(ROOT)), "title": title(find), "description": description(find, c),
