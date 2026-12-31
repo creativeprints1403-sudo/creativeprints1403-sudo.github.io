@@ -6,8 +6,9 @@ name: Finds channel (Under ₹999 Finds)
 # YT_CLIENT_ID, YT_CLIENT_SECRET and FINDS_YT_REFRESH_TOKEN secrets are set in this repo; until then each run just makes a preview video.
 on:
   schedule:
-    - cron: "0 7 * * *"     # 12:30 IST
-    - cron: "0 14 * * *"    # 19:30 IST
+    # GitHub starts scheduled runs late (by hours at times), so this checks every 30 minutes
+    # and scripts/finds_channel.py uploads only when the 12:30 or 19:30 IST slot is due.
+    - cron: "13,43 * * * *"
   workflow_dispatch:
     inputs:
       preview_only:
@@ -33,18 +34,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Is an upload slot due?
+        id: slot
+        run: |
+          if [ "${{ github.event_name }}" = "schedule" ]; then python3 scripts/finds_due.py; else echo "due=true" >> "$GITHUB_OUTPUT"; fi
       - name: Install ffmpeg, fonts and Python packages
+        if: steps.slot.outputs.due == 'true'
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter fonts-noto-color-emoji
           python3 -m pip install --quiet numpy pillow sherpa-onnx==1.12.26
       - name: Cache the voice model
-        if: ${{ inputs.check_only != true }}
+        if: steps.slot.outputs.due == 'true' && inputs.check_only != true
         uses: actions/cache@v4
         with:
           path: models/kokoro
           key: kokoro-en-v0_19
       - name: Download the free Kokoro voice model
-        if: ${{ inputs.check_only != true }}
+        if: steps.slot.outputs.due == 'true' && inputs.check_only != true
         run: |
           if [ ! -f models/kokoro/voices.bin ]; then
             mkdir -p models
@@ -52,10 +58,12 @@ jobs:
             mv models/kokoro-en-v0_19 models/kokoro
           fi
       - name: Make (and upload) the next find
+        if: steps.slot.outputs.due == 'true'
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_TOKEN: ${{ secrets.FINDS_YT_REFRESH_TOKEN }}
+          FINDS_SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: |
           if [ "${{ inputs.check_only }}" = "true" ]; then
             python3 scripts/finds_channel.py --check
@@ -65,7 +73,7 @@ jobs:
             python3 scripts/finds_channel.py
           fi
       - name: Keep the videos for 14 days (download from this run's page)
-        if: always()
+        if: always() && steps.slot.outputs.due == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: finds-videos
@@ -73,7 +81,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       - name: Record the upload and the updated finds page
-        if: always()
+        if: always() && steps.slot.outputs.due == 'true'
         run: |
           if [ -n "$(git status --porcelain social/finds-posted.json finds/index.html)" ]; then
             git config user.name "github-actions[bot]"
