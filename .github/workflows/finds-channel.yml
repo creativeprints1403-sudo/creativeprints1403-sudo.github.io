@@ -15,6 +15,10 @@ on:
         description: "Only make videos to watch (download them from this run), don't upload"
         type: boolean
         default: false
+      check_only:
+        description: "Only check the YouTube secrets work, make and upload nothing"
+        type: boolean
+        default: false
       how_many:
         description: "Preview: how many upcoming finds to make"
         type: string
@@ -40,13 +44,13 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-inter fonts-noto-color-emoji
           python3 -m pip install --quiet numpy pillow sherpa-onnx==1.12.26
       - name: Cache the voice model
-        if: steps.slot.outputs.due == 'true'
+        if: steps.slot.outputs.due == 'true' && inputs.check_only != true
         uses: actions/cache@v4
         with:
           path: models/kokoro
           key: kokoro-en-v0_19
       - name: Download the free Kokoro voice model
-        if: steps.slot.outputs.due == 'true'
+        if: steps.slot.outputs.due == 'true' && inputs.check_only != true
         run: |
           if [ ! -f models/kokoro/voices.bin ]; then
             mkdir -p models
@@ -61,7 +65,9 @@ jobs:
           YT_REFRESH_TOKEN: ${{ secrets.FINDS_YT_REFRESH_TOKEN }}
           FINDS_SCHEDULED: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: |
-          if [ "${{ inputs.preview_only }}" = "true" ]; then
+          if [ "${{ inputs.check_only }}" = "true" ]; then
+            python3 scripts/finds_channel.py --check
+          elif [ "${{ inputs.preview_only }}" = "true" ]; then
             python3 scripts/finds_channel.py --preview "${{ inputs.how_many || '3' }}"
           else
             python3 scripts/finds_channel.py

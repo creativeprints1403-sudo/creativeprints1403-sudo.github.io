@@ -15,6 +15,7 @@ Usage:
   python3 scripts/finds_channel.py              # next find: render, upload, log, rebuild page
   python3 scripts/finds_channel.py --preview 3  # render the next 3, no upload
   python3 scripts/finds_channel.py --page       # only rebuild finds/index.html
+  python3 scripts/finds_channel.py --check      # only test the YouTube secrets, upload nothing
 """
 import html, json, os, sys, urllib.error, urllib.parse
 from datetime import datetime
@@ -118,6 +119,29 @@ const h = location.hash.match(/\\d+/); if (h) {{ document.getElementById('q').va
     print(f"Built finds/index.html with {len(rows)} finds.")
 
 
+def check():
+    """Test the three secrets: get an access token and ask which channel it belongs to."""
+    import json as _json, urllib.request
+    import youtube_upload as yt
+    missing = [k for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN") if not os.environ.get(k)]
+    if missing:
+        names = {"YT_REFRESH_TOKEN": "FINDS_YT_REFRESH_TOKEN"}
+        sys.exit("Missing secrets: " + ", ".join(names.get(m, m) for m in missing))
+    access = yt.token()  # exits with Google's reason if the client id, secret or token is wrong
+    info = urllib.request.Request("https://oauth2.googleapis.com/tokeninfo?access_token=" + access)
+    with urllib.request.urlopen(info, timeout=60) as r:
+        print("Token works. Scopes:", _json.load(r).get("scope"))
+    req = urllib.request.Request("https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true",
+                                 headers={"Authorization": f"Bearer {access}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            items = _json.load(r).get("items", [])
+        print("Channel:", items[0]["snippet"]["title"] if items else "(none)",
+              items[0]["snippet"].get("customUrl", "") if items else "")
+    except urllib.error.HTTPError as e:
+        print(f"Channel name not readable with upload-only access ({e.code}); the token itself works.")
+
+
 def upcoming(n):
     done = {p["id"] for p in posted() if not p.get("failed")}
     return [f for f in mk.load() if f["id"] not in done][:n]
@@ -127,6 +151,8 @@ def main():
     args = sys.argv[1:]
     if args[:1] == ["--page"]:
         return build_page()
+    if args[:1] == ["--check"]:
+        return check()
     if args[:1] == ["--preview"]:
         for f in upcoming(int(args[1]) if len(args) > 1 else 3):
             print(mk.render(f))
